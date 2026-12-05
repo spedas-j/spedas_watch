@@ -31,18 +31,18 @@
 ; CREATED BY:
 ;       Yuki Harada on 2016-02-29
 ;       Major update on 2017-07-24 - incl. negative pot
-;       Major update on 2026-11-26 - finalize this data product after the end of mission
+;       Major update on 2026-12-04 - finalize this data product after the end of mission
 ;                                    improve V_infl determination procedure
 ;
 ; $LastChangedBy: haraday $
-; $LastChangedDate: 2026-11-27 02:56:34 -0800 (Fri, 27 Nov 2026) $
-; $LastChangedRevision: 35071 $
+; $LastChangedDate: 2026-12-03 18:45:13 -0800 (Thu, 03 Dec 2026) $
+; $LastChangedRevision: 35074 $
 ; $URL: svn+ssh://thmsvn@ambrosia.ssl.berkeley.edu/repos/spdsoft/trunk/projects/maven/swea/mvn_swe_lpw_scpot.pro $
 ;-
 
 pro mvn_swe_lpw_scpot, trange=trange, norbwin=norbwin, minndata=minndata, maxgap=maxgap, plot=plot, noload=noload, vrinfl=vrinfl, ntsmo=ntsmo, icur_thld=icur_thld, figdir=figdir, scatdir=scatdir, alt_swepos=alt_swepos, alt_sweneg=alt_sweneg, alt_sta=alt_sta
 
-
+  
 if size(figdir,/type) eq 0 then begin
    figdir = '/disks/maja/home/haraday/fig/maven/mvn_swe_lpw_scpot/'
    if ~file_test(figdir,/directory) then figdir = 0
@@ -53,9 +53,8 @@ endif
 if ~keyword_set(norbwin) then norbwin = 37 ;- odd number
 if ~keyword_set(minndata) then minNdata = 1e4
 if ~keyword_set(maxgap) then maxgap = 257.
-if ~keyword_set(vrinfl) then vrinfl = [-15,18] ;- inflection point V range
-if ~keyword_set(ntsmo) then ntsmo = 3          ;- odd number, smooth IV curves in time
-if ~keyword_set(icur_thld) then icur_thld = -0.5 ;- 10^icur_thld drop from median -> invalid
+if ~keyword_set(vrinfl) then vrinfl = [-15,18]          ;- inflection point V range
+if ~keyword_set(icur_thld) then icur_thld = -0.5        ;- 10^icur_thld drop from median -> invalid
 if ~keyword_set(alt_swepos) then alt_swepos = [400,1e4] ;- alt range for SWE+
 if ~keyword_set(alt_sta) then alt_sta = [170,400]       ;- alt range for STA
 if ~keyword_set(alt_sweneg) then alt_sweneg = [0,170]   ;- alt range for SWE-
@@ -83,6 +82,10 @@ if size(l2iv,/type) eq 0 then if tr[0] gt time_l2ok then l2iv = 1 else l2iv = 0
 if ~keyword_set(noload) then begin
    maven_orbit_tplot, /loadonly
 
+   ;;; load scpots (pregenerated and compiled)
+   mvn_scpot_restore,/tplot
+
+   ;;; load LPW I-V data
    if l2iv gt 0 then begin
    ;;; load LPW L2 I-V data
       mvn_lpw_load_l2,'lpiv',/notplot
@@ -99,7 +102,7 @@ if ~keyword_set(noload) then begin
          YYYY_MM_DD = time_string(today,tf='YYYY-MM-DD')
          packet = 'nohsbm'
          s = execute( 'mvn_lpw_load, YYYY_MM_DD,/notatlasp,/noserver,/leavespice,packet=packet' )
-         if ~s then s = execute( 'mvn_lpw_load, YYYY_MM_DD,/notatlasp,/noserver,/leavespice,packet=packet,/nospice' ) ;- try /nospice
+         if ~s then s = execute( 'mvn_lpw_load, YYYY_MM_DD,/notatlasp,/noserver,/leavespice,packet=packet,/nospice' )
          for itf=0,n_elements(tf)-1 do begin
             get_data,tf[itf],dtype=dtype
             if dtype eq 1 then tplot_rename,tf[itf],time_string(today,tf='YYYYMMDD_')+tf[itf]
@@ -152,9 +155,6 @@ if ~keyword_set(noload) then begin
       tplot_rename,'mvn_lpw_swp1_IV','mvn_lpw_lp_iv_l2'
    endelse
 
-   ;;; load scpots (pregenerated and compiled)
-   mvn_scpot_restore,/tplot
-
    ;;; load data for summary plots
    if keyword_set(plot) then begin
       mvn_sta_l2_load,sta_apid='c0'
@@ -168,19 +168,22 @@ endif                           ;- noload
 
 
 ;;; get LPW IV curves
-get_data,'mvn_lpw_lp_iv_l2',data=div,dtype=divtype
+get_data,'mvn_lpw_lp_iv_l2',data=div,dtype=divtype,dlim=dl
 if divtype eq 0 then begin
-   dprint,'No valid tplot variables for lpw iv'
+   dprint,'No valid tplot variables for lpw iv. Returning...'
    return
 endif
-
-
+;;; time res
+dt_iv = abs(div.x - shift(div.x,1)) < abs(div.x - shift(div.x,-1))
+store_data,'mvn_lpw_lp_iv_l2_dt',div.x,dt_iv,dlim={ylog:1,yrange:[1,256],psym:4,ystyle:1,panel_size:.5, $
+                                                ytitle:'time!cres.!c[s]',colors:6,symsize:.2}
 
 ;;; get S/C pot and other data
 tscpot_all = [!values.d_nan]
 scpot_all = [!values.f_nan]
 get_data,'alt',data=dalt,dtype=dalttype
 get_data,'pot_swepos_full',data=dvswe,dtype=dvswetype
+get_data,'mvn_lpw_swp1_mode',data=dmode,dtype=dtypemode
 if dvswetype*dalttype ne 0 then begin
    alt = interp(dalt.y,dalt.x,dvswe.x,/no_ex,interp=600)
    w = where(finite(dvswe.y) and alt gt alt_swepos[0] and alt lt alt_swepos[1],nw)
@@ -226,8 +229,9 @@ if keyword_set(plot) then begin
    options,'pot_swepos_full',psym=3,constant=[3],yrange=[0,20]
    store_data,'swe_comb',data=['mvn_swe_et_spec_svy','pot_swepos_full'], $
               dlim={yrange:[3,4627.5],ystyle:1}
-   options,'mvn_lpw_lp_iv_l2',spec=1,zrange=[-1.e-7,1.e-7],yrange=[-45,45],ystyle=1, $
-           yticklen=-.01,no_interp=1,ytitle='LPW!cI-V',datagap=maxgap
+   store_data,'mvn_lpw_lp_iv_l2_plot',div.x,div.y,div.v, $
+              dlim={spec:1,zrange:[-1.e-7,1.e-7],yrange:[-45,45],ystyle:1, $
+                    yticklen:-.01,no_interp:1,ytitle:'LPW!cI-V',datagap:maxgap}
    options,'alt2',panel_size=.5,ytitle='Alt!c[km]',ylog=1,yrange=[100,1e4], $
            constant=[alt_swepos,alt_sta,alt_sweneg]
    options,'pot_staneg_full_abs',colors=6
@@ -235,6 +239,12 @@ if keyword_set(plot) then begin
               dlim={ytitle:'STA c0!cEnergy!c[eV]',yticklen:-.01,yrange:[0.164,30e3],minzlog:1e-30}
    options,'pot_staneg_full',colors=6,psym=1,symsize=.1
    tplot_options,'xmargin',[14,12]
+   if dtypemode ne 0 then $
+      store_data,'mvn_lpw_swp1_mode_bar', $
+                 data={x:dmode.x,y:[[dmode.y],[dmode.y]],v:[0,1]}, $
+                 dlim={spec:1,panel_size:.1,no_color_scale:1,zrange:[0,15], $
+                       ytitle:'',yticks:1,yminor:1, $
+                       ytickname:[' ',' ']}
 endif                           ;- plot
 
 
@@ -254,7 +264,7 @@ cursmo = div.y*!values.f_nan
 validiv = replicate(1b,n_elements(div.x))
 icur = reform(div.y[*,0])
 icur_med = icur*!values.f_nan
-;;; filter out positive/small Ii at V0 on an orbit-by-orbit basis
+;;; filter out positive/small Ii at V0 on an orbit-by-orbit basis (e.g., shadow-like data just outside the wake)
 for iperi=0,n_elements(tperi0)-1 do begin
    ww = where( div.x ge tperi0[iperi] and div.x lt tperi1[iperi] $
                and finite(icur), nww )
@@ -281,7 +291,10 @@ endfor
 ;;; loop through time steps
 syst0 = systime(/sec)
 secnow = 0.
-for it=(ntsmo-1)/2,n_elements(div.x)-(ntsmo-1)/2-1 do begin
+ntsmo = 7          ;- odd number, default smoothing window for IV curves in time
+ntsmo0 = ntsmo
+;for it=(ntsmo-1)/2,n_elements(div.x)-(ntsmo-1)/2-1 do begin
+for it=8*(ntsmo0-1)/2,n_elements(div.x)-8*(ntsmo0-1)/2-1 do begin ;- to accommodate dynamic ntsmo, discard edges
    if systime(/sec)-syst0 gt secnow+1 then begin
       secnow = secnow + 1
       dprint,'Calc Vinfl: ' $
@@ -293,21 +306,21 @@ for it=(ntsmo-1)/2,n_elements(div.x)-(ntsmo-1)/2-1 do begin
 
    vol = reform(div.v[it,*])
 
-   ;;; smooth in time
-   cur = reform(div.y[it,*]) * 0.
-   nsum = 0.
+   ntsmo = ntsmo0
+   if dt_iv[it] lt 17 then ntsmo = 15 ;- larger smoothing window for high-time-res data
+
+   ;;; smooth in time (median) ;- remove outliers
+   cur = reform(div.y[it,*]) * !values.f_nan
    for itsmo=-(ntsmo-1)/2,(ntsmo-1)/2 do begin
       vdif0 = total(abs(div.v[it+itsmo,*]-div.v[it,*]))
       if vdif0 eq 0 and validiv[it+itsmo] then begin ;- only same V steps
-         cur = cur + reform(div.y[it+itsmo,*])
-         nsum = nsum + 1.
+         cur = [ [cur] , [reform(div.y[it+itsmo,*])] ]
       endif
    endfor
-   cur = cur / nsum
+   cur = median(cur,dim=2)
    cursmo[it,*] = cur
 
-
-   ;;; compute the derivative from unique data points
+   ;;; generate i-v curve at unique voltages
    cur = cur[sort(vol)]
    vol = vol[sort(vol)]
    uni1 = uniq(vol)
@@ -319,13 +332,33 @@ for it=(ntsmo-1)/2,n_elements(div.x)-(ntsmo-1)/2-1 do begin
    cur = ucur
    if n_elements(vol) lt 5 then continue
    
+   ;;; smooth early-mission data
+   if div.x[it] lt time_l2ok then cur = smooth(cur,7,/nan)
+
    vol0 = vol
    cur0 = cur
 
    ;;; oversample into regular bins at the minimum resolution
    dvol = min(vol0[1:(-1)]-vol0[0:(-2)])
+   if div.x[it] lt time_l2ok then begin
+      if size(dmode,/type) eq 8 then begin
+         if (dmode.y[it] eq 13 or dmode.y[it] eq 11 or dmode.y[it] eq 4) then dvol = 0.1 ;- early-mission noisy data
+      endif
+   endif
+   if (max(vol0,/nan) gt 20) and dvol gt 0.1 $
+      and cur[-1] gt 1e-7 then dvol = dvol/2 ;- high-res for stable curve
    vol = dgen(range=minmax(vol0),res=dvol)
    cur = interp(cur0,vol0,vol,/no_ex)
+   
+   ;;; smooth early-mission data
+   if div.x[it] lt time_l2ok then begin
+      if size(dmode,/type) eq 8 then begin
+         if (dmode.y[it] eq 13 or dmode.y[it] eq 11 $
+             or (dmode.y[it] eq 4 and dt_iv[it] lt 5)) then begin ;- especially noisy
+            cur = smooth(cur,21,/nan)
+         endif
+      endif
+   endif
    
    ;;; apply a Savitzky-Golay smoothing filter, 3-degree smoothing polynomial
    ;;; choose the sliding window width - this is an important parameter to decide (Bernatskiy et al., 2024)
@@ -365,6 +398,19 @@ for it=(ntsmo-1)/2,n_elements(div.x)-(ntsmo-1)/2-1 do begin
       endif
    endif
 
+   ;;; discard large negative-V region for early-mission noisy data
+   if div.x[it] lt time_l2ok then begin
+      if size(dmode,/type) eq 8 then begin
+         if dmode.y[it] eq 4 and dt_iv[it] lt 5 then begin ;- especially noisy
+            w = where( vol lt -8. , nw )
+            if nw gt 0 then begin
+               der[w] = !values.f_nan
+               der2[w] = !values.f_nan
+            endif
+         endif
+      endif
+   endif
+   
    ;;; normalize dI/dV
    der = der / max(der,/nan)
 
@@ -373,7 +419,7 @@ for it=(ntsmo-1)/2,n_elements(div.x)-(ntsmo-1)/2-1 do begin
    ders[it,*] = interp(der,vol,vols[it,*],/no_ex)
 
    ;;; grab the first significant dI/dV peak
-   thld_peak = .4               ;- threshold for normalized dI/dV peak, another important empirical choice
+   thld_peak = .5               ;- threshold for normalized dI/dV peak, another important empirical choice
    w = where( der gt thld_peak , nw )
    ;;; selects the first zero-crossing of 2nd derivative
    ww = where(der2[w] lt 0 , nww)
@@ -403,12 +449,12 @@ store_data,'validiv',data={x:div.x,y:validiv}, $
 store_data,'mvn_lpw_lp_iv_l2_log_smo', $
            data={x:div.x,y:alog10(abs(cursmo)),v:div.v}, $
            dlim={zrange:[-9,-5],yrange:[-20,20],yticklen:-.01, $
-                 ytitle:'LPW!ctntsmo '+string(ntsmo,f='(i0)')+'!cI-V!c[V]', $
+                 ytitle:'LPW!csmo.!cI-V!c[V]', $
                  datagap:maxgap,spec:1,no_interp:1, $
-                 ztitle:'log!d10!n(|I|)!c(corrected)'}
+                 ztitle:'log!d10!n(|I|)'}
 store_data,'mvn_lpw_lp_iv_dIV_smo',data={x:div.x,y:ders,v:vols}, $
            dlim={yrange:[-20,20],zrange:[0,1],spec:1,yticklen:-.01, $
-                 ytitle:'LPW!cI-V!c[V]',ztitle:'Norm.!cdI/dV', $
+                 ytitle:'LPW!csmo.!cI-V!c[V]',ztitle:'Norm.!cdI/dV', $
                  constant:0,datagap:maxgap,no_interp:1}
 store_data,'mvn_lpw_lp_iv_l2_vfloat',data={x:div.x,y:vfloat}, $
            dlim={colors:[5],datagap:maxgap}
@@ -452,24 +498,32 @@ for iorb=iorb0,iorb1 do begin
          y = -vinfl2[w]
          t = times[w]
 
-         apol0 = [ -2.4, .76, -0.010 ]    ;- nominal parameters
+         apol0 = [ -2.4, .76, -0.010 ]    ;- nominal parameters, empirically determined
          thld_out = 1.8
 
          ;;; filter out outliers and fit
-         w = where( abs(apol0[0]+apol0[1]*x+apol0[2]*x^2 - y) lt thld_out , nw )
-         Nscat = nw
-         if nw gt minNdata then begin
-            x2 = x[w]
-            y2 = y[w]
-            t2 = t[w]
+         wok = where( abs(apol0[0]+apol0[1]*x+apol0[2]*x^2 - y) lt thld_out , nwok )
+         Nscat = nwok
+         if nwok gt minNdata then begin
+            x2 = x[wok]
+            y2 = y[wok]
+            t2 = t[wok]
             a = ladfit(x2,y2)   ;- linear fit
             corr = correlate(x2,y2)
-            apol = poly_fit(x2,y2,2) ;- polynomial fit
+            ;; apol = poly_fit(x2,y2,2) ;- polynomial fit
+            ;;; polynomial fit: a2 fixed at a moderate non-linearity
+            ;;; -> more stable estimate at large positive/negative potentials
+            p = polycurve()
+            p.a0 = apol0[0] & p.a1 = apol0[1] & p.a2 = apol0[2]
+            fit,x2,y2,param=p,names='a0 a1'
+            apol = [ p.a0, p.a1, p.a2 ]
+            x2_pol = ( -apol[1] + sqrt(apol[1]^2 - 4.*(apol[0]-y2)*apol[2]) ) / (2.*apol[2])
+            rmse = sqrt( mean((x2-x2_pol)^2,/nan) )
             if keyword_set(scatdir) then begin
                file_mkdir,scatdir
-               w2 = where(t2 gt trorb[0] and t2 lt trorb[1], nw2)
-               if nw2 gt 0 then begin
-                  scat = {t:t2[w2],vswe:x2[w2],vinfl:-y2[w2]}
+               wok2 = where(t2 gt trorb[0] and t2 lt trorb[1], nwok2)
+               if nwok2 gt 0 then begin
+                  scat = {t:t2[wok2],vswe:x2[wok2],vinfl:-y2[wok2]}
                   save,scat,filename=scatdir+orbstr+'.sav',/compress
                endif
             endif
@@ -509,6 +563,10 @@ for iorb=iorb0,iorb1 do begin
                     data={x:mean(trorb),y:[[apol[0]],[apol[1]],[apol[2]]]}, $
                     dlim={psym:1,datagap:maxgap,labflag:1, $
                           labels:['a0','a1','a2'],colors:[2,6,0]}
+         store_data,orbstr+'_mvn_swe_lpw_scpot_pol_rmse', $
+                    data={x:mean(trorb),y:rmse}, $
+                    dlim={datagap:maxgap, $
+                          ytitle:'poly fit!cRMSE!c[V]'}
          store_data,orbstr+'_mvn_swe_lpw_scpot_Ndata', $
                     data={x:mean(trorb),y:Nscat}, $
                     dlim={psym:1,datagap:maxgap}
@@ -525,7 +583,7 @@ for iorb=iorb0,iorb1 do begin
             specplot,xcent,ycent,binhist, $
                      limits={xrange:[-20,20],xstyle:1,yrange:[-20,20],ystyle:1, $
                              xtitle:'Vswe,sta [V]',ytitle:'-Vinfl [V]', $
-                             xmargin:[10,8],isotropic:1, $
+                             xmargin:[10,10],isotropic:1, $
                              title:time_string(trfit[0])+' -> ' $
                              +time_string(trfit[1]), $
                              no_interp:1,zlog:1, $
@@ -547,13 +605,13 @@ for iorb=iorb0,iorb1 do begin
             xyouts,/norm,color=1,.55,.97,'poly fit!c' + $
                    'y = '+string(apol[0],f='(f6.2)') $
                    +string(apol[1],f='(f+6.2)')+'x' $
-                   +string(apol[2],f='(f+8.4)')+'x^2'
+                   +string(apol[2],f='(f+8.4)')+'x^2' $
+                   +'!cRMSE: '+string(rmse,f='(f6.2)')+' V'
             if keyword_set(figdir) then begin
                file_mkdir,figdir+time_string(mean(trorb),tf='scat/YYYY/MM/')
                makepng,figdir+time_string(mean(trorb),tf='scat/YYYY/MM/YYYYMMDD_')+orbstr
             endif
          endif
-
       endif                     ;- interp Vinfl to times -> minNdata
    endif                        ;- LPW Vinfl v Vswe
 
@@ -569,8 +627,10 @@ for iorb=iorb0,iorb1 do begin
       tplot,[ $
             'sta_comb', $
             'swe_comb', $
+            'mvn_lpw_swp1_mode_bar', $
             'icur', $
-            'mvn_lpw_lp_iv_l2', $
+            'mvn_lpw_lp_iv_l2_plot', $
+            'mvn_lpw_lp_iv_l2_dt', $
             'IV_log_smo_comb', $
             'dIV_smo_comb', $
             'validiv', $
@@ -591,7 +651,7 @@ endfor                          ;- iorb
 
 ;;; concat and sort
 tf = ['mvn_swe_lpw_scpot_lin','mvn_swe_lpw_scpot_pol', $
-      'mvn_swe_lpw_scpot_lin_para','mvn_swe_lpw_scpot_pol_para', $
+      'mvn_swe_lpw_scpot_lin_para','mvn_swe_lpw_scpot_pol_para','mvn_swe_lpw_scpot_pol_rmse', $
       'mvn_swe_lpw_scpot_Ndata' ]
 for itf=0,n_elements(tf)-1 do begin
    tn = tnames('?????_'+tf[itf],ntn)
