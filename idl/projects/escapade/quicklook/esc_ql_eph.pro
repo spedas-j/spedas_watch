@@ -30,8 +30,8 @@
 ;
 ;LAST MODIFICATION:
 ; $LastChangedBy: hara $
-; $LastChangedDate: 2026-12-04 15:32:10 -0800 (Fri, 04 Dec 2026) $
-; $LastChangedRevision: 35076 $
+; $LastChangedDate: 2026-12-04 15:58:30 -0800 (Fri, 04 Dec 2026) $
+; $LastChangedRevision: 35077 $
 ; $URL: svn+ssh://thmsvn@ambrosia.ssl.berkeley.edu/repos/spdsoft/trunk/projects/escapade/quicklook/esc_ql_eph.pro $
 ;
 ;-
@@ -213,8 +213,8 @@ PRO esc_ql_eph, date, bsp=bsp, verbose=verbose, window=window, gsm=gsm, $
            !p.background = !d.table_size-1 ; White background   (color table 34)
            !p.color = 0                    ; Black Pen
         ENDIF ELSE BEGIN                   ; X window
-           IF KEYWORD_SET(loiter) THEN wi, wnum, wsize=[600, 1000]
-           IF KEYWORD_SET(cruise) THEN wi, wnum, wsize=[600, 1000]
+           IF KEYWORD_SET(loiter) THEN IF !d.name NE 'PS' THEN wi, wnum, wsize=[600, 1000]
+           IF KEYWORD_SET(cruise) THEN IF !d.name NE 'PS' THEN wi, wnum, wsize=[600, 1000]
         ENDELSE
      ENDIF 
      IF (zflg) THEN chsz = 1. ELSE IF tag_exist(topt0, 'charsize', /quiet) THEN chsz = topt0.charsize ELSE chsz = 1.
@@ -251,8 +251,8 @@ PRO esc_ql_eph, date, bsp=bsp, verbose=verbose, window=window, gsm=gsm, $
         !p.background = !d.table_size-1 ; White background   (color table 34)
         !p.color = 0                    ; Black Pen
      ENDIF ELSE BEGIN
-        IF KEYWORD_SET(loiter) THEN wi, wnum+1, wsize=[400, 1000]
-        IF KEYWORD_SET(cruise) THEN wi, wnum+1, wsize=[400, 1000]
+        IF KEYWORD_SET(loiter) THEN IF !d.name NE 'PS' THEN wi, wnum+1, wsize=[400, 1000]
+        IF KEYWORD_SET(cruise) THEN IF !d.name NE 'PS' THEN wi, wnum+1, wsize=[400, 1000]
      ENDELSE 
      loadct_sd, 48
      line_colors, 5
